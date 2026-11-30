@@ -151,6 +151,7 @@ function authError() {
   return {
     expired: '登录请求已过期，请重新尝试。',
     cancelled: 'Google 登录已取消。',
+    restricted: '此站点仅允许所有者的 Google 账号登录。',
     failed: 'Google 登录未完成，请重试或检查 OAuth 配置。',
   }[code] ?? '';
 }

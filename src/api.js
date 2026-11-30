@@ -24,10 +24,16 @@ function redirect(location, cookies = []) {
   return new Response(null, { status: 303, headers });
 }
 
+function normalizedEmail(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
 function settingsFrom(env) {
-  const { APP_ORIGIN, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET } = env;
+  const { APP_ORIGIN, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET, GOOGLE_ALLOWED_EMAIL } = env;
   if (!APP_ORIGIN || !GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !SESSION_SECRET) return null;
   if (!/^[a-fA-F0-9]{64}$/.test(SESSION_SECRET)) return null;
+  const allowedEmail = normalizedEmail(GOOGLE_ALLOWED_EMAIL);
+  if (GOOGLE_ALLOWED_EMAIL !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(allowedEmail)) return null;
 
   let url;
   try {
@@ -44,6 +50,7 @@ function settingsFrom(env) {
     secure: url.protocol === 'https:',
     clientId: GOOGLE_CLIENT_ID,
     clientSecret: GOOGLE_CLIENT_SECRET,
+    allowedEmail,
     key: Uint8Array.from(SESSION_SECRET.match(/../g), (pair) => parseInt(pair, 16)),
   };
 }
@@ -137,6 +144,7 @@ async function finishGoogle(request, url, settings) {
     if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 255) return fail('failed');
 
     const email = payload.email_verified === true && typeof payload.email === 'string' ? payload.email : '';
+    if (settings.allowedEmail && normalizedEmail(email) !== settings.allowedEmail) return fail('restricted');
     const session = await new SignJWT({ email })
       .setProtectedHeader({ alg: 'HS256' })
       .setIssuer('tiger2AF')
@@ -161,6 +169,7 @@ async function readSession(request, settings) {
       algorithms: ['HS256'],
       requiredClaims: ['exp', 'sub'],
     });
+    if (settings.allowedEmail && normalizedEmail(payload.email) !== settings.allowedEmail) return null;
     return { id: payload.sub, email: payload.email, expiresAt: payload.exp * 1000 };
   } catch {
     return null;

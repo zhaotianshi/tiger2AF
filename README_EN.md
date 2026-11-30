@@ -16,6 +16,7 @@ A self-hosted two-factor authenticator with Google sign-in, end-to-end encrypted
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
 | `SESSION_SECRET` | A 64-character hex secret. Rotating it invalidates existing sessions |
+| `GOOGLE_ALLOWED_EMAIL` | Optional. Limit sign-in and vault access to one verified Google account email address |
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
@@ -25,7 +26,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 ## Docker or Node.js
 
-Copy [`.env.example`](.env.example) to `.env` and fill in the four variables.
+Copy [`.env.example`](.env.example) to `.env` and fill in the required variables. Set `GOOGLE_ALLOWED_EMAIL` for a single-account installation.
 
 ```sh
 docker compose up -d --build

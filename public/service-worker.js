@@ -1,4 +1,4 @@
-const CACHE = 'tiger2af-static-v2';
+const CACHE = 'tiger2af-static-v3';
 const ASSETS = [
   '/', '/styles.css', '/app.js', '/vault.js', '/qr.js',
   '/manifest.json', '/icon.svg', '/vault-hero.jpg',

@@ -16,6 +16,7 @@
 | `GOOGLE_CLIENT_ID` | Google OAuth 客户端 ID |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth 客户端密钥 |
 | `SESSION_SECRET` | 用以下命令生成的 64 位十六进制字符串。部署后保留同一值，更换会让现有会话失效 |
+| `GOOGLE_ALLOWED_EMAIL` | 选填。填写一个 Google 账号邮箱后，只允许该账号登录及访问保险库。 |
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
@@ -42,7 +43,7 @@ npm start
 
 ## Cloudflare Workers
 
-本地开发时把相同变量写入 `.dev.vars`，按测试端口设置 `APP_ORIGIN` 并登记 Google 回调。在生产环境中把四个变量配置为 Worker secrets。新版使用 SQLite-backed Durable Objects 存储每个 Google 账号的加密保险库，Wrangler 首次部署时创建绑定。
+本地开发时把相同变量写入 `.dev.vars`，按测试端口设置 `APP_ORIGIN` 并登记 Google 回调。生产环境可将上表变量配置为 Worker secrets，仅供个人使用时一并设置 `GOOGLE_ALLOWED_EMAIL`。新版使用 SQLite-backed Durable Objects 存储每个 Google 账号的加密保险库，Wrangler 首次部署时创建绑定。
 
 ```sh
 npm ci --ignore-scripts
