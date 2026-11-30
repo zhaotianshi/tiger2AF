@@ -1,3 +1,5 @@
+import { readGoogleTransfer } from './google-transfer.js';
+
 export function setupQr({ fill, error }) {
   const modal = document.getElementById('add-modal');
   const camera = document.getElementById('start-camera');
@@ -40,20 +42,25 @@ export function setupQr({ fill, error }) {
   function parse(text) {
     try {
       const uri = new URL(text);
-      if (uri.protocol !== 'otpauth:' || uri.hostname !== 'totp' || !uri.searchParams.get('secret')) {
-        throw new Error('Invalid QR');
+      let label, issuer, secret;
+      if (uri.protocol === 'otpauth-migration:' && uri.hostname === 'offline') {
+        const entry = readGoogleTransfer(uri.searchParams.get('data'));
+        if (entry.error) return error(entry.error);
+        ({ label, issuer, secret } = entry);
+      } else {
+        secret = uri.searchParams.get('secret');
+        if (uri.protocol !== 'otpauth:' || uri.hostname !== 'totp' || !secret) throw new Error('Invalid QR');
+        if ((uri.searchParams.get('algorithm') || 'SHA1').toUpperCase() !== 'SHA1'
+            || ![null, '6'].includes(uri.searchParams.get('digits'))
+            || ![null, '30'].includes(uri.searchParams.get('period'))) {
+          return error('仅支持 6 位、30 秒周期、SHA-1 的 TOTP 密钥。');
+        }
+        label = decodeURIComponent(uri.pathname.slice(1)).trim();
+        issuer = uri.searchParams.get('issuer')?.trim();
       }
-      const label = decodeURIComponent(uri.pathname.slice(1)).trim();
       const separator = label.indexOf(':');
-      const issuer = uri.searchParams.get('issuer')?.trim() || (separator > 0 ? label.slice(0, separator).trim() : '');
+      issuer ||= separator > 0 ? label.slice(0, separator).trim() : '';
       const name = label.slice(separator + 1).trim() || issuer || '未命名';
-      const secret = uri.searchParams.get('secret');
-      if ((uri.searchParams.get('algorithm') || 'SHA1').toUpperCase() !== 'SHA1'
-          || ![null, '6'].includes(uri.searchParams.get('digits'))
-          || ![null, '30'].includes(uri.searchParams.get('period'))) {
-        error('仅支持 6 位、30 秒周期、SHA-1 的 TOTP 密钥。');
-        return;
-      }
       switchTab('manual');
       fill(name, secret, issuer);
     } catch {

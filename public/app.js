@@ -43,6 +43,31 @@ let configured = true;
 let selectedGroup = 'all';
 let addGroupChosen = false;
 let addIssuer = '';
+let serverEpochAtZero = null;
+let pendingClockSync = null;
+
+function codeTime() {
+  return serverEpochAtZero === null ? Date.now() : serverEpochAtZero + performance.now();
+}
+
+function syncCodeTime() {
+  if (!navigator.onLine || pendingClockSync) return pendingClockSync;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  const start = performance.now();
+  pendingClockSync = api('time', { signal: controller.signal }).then(({ unixMs }) => {
+    const end = performance.now();
+    if (Number.isSafeInteger(unixMs) && end - start < 4000) {
+      // Approximate the server timestamp at the midpoint of the round trip.
+      serverEpochAtZero = unixMs - (start + end) / 2;
+      tick();
+    }
+  }).catch(() => {}).finally(() => {
+    clearTimeout(timeout);
+    pendingClockSync = null;
+  });
+  return pendingClockSync;
+}
 
 function keyGroup(name, id) {
   const explicit = GROUPS.find((group) => group.id === id);
@@ -143,6 +168,7 @@ function readTabSession() {
 
 async function openVault(owner, key, record, entries, offline = false) {
   const keyData = await exportKey(key);
+  if (!offline) await syncCodeTime();
   if (owner !== account) return;
   active = { owner, key, record, entries, conflict: null, offline };
   sessionStorage.setItem(SESSION, JSON.stringify({ account: owner, key: keyData }));
@@ -469,7 +495,7 @@ function tick() {
     showAccess({ error: '登录已到期，请重新使用 Google 登录。' });
     return;
   }
-  const time = Date.now();
+  const time = codeTime();
   const step = Math.floor(time / 30000);
   const remaining = 30 - Math.floor(time / 1000) % 30;
   const newCode = step !== lastStep;
@@ -493,7 +519,7 @@ function tick() {
 
 async function copyCode(entry) {
   try {
-    await navigator.clipboard.writeText(await generateTOTP(entry.secret, Date.now()));
+    await navigator.clipboard.writeText(await generateTOTP(entry.secret, codeTime()));
     toast('验证码已复制');
   } catch {
     toast('无法访问剪贴板，请手动复制验证码。');
@@ -509,6 +535,7 @@ tokenList.addEventListener('click', (event) => {
     message('edit-error', '');
     byId('edit-id').value = entry.id;
     byId('edit-name').value = entry.name;
+    byId('edit-secret').value = '';
     editGroup.value = keyGroup(entry.name, entry.group).id;
     editRecovery.reset(entry.recoveryCodes);
     byId('edit-modal').showModal();
@@ -543,16 +570,21 @@ function bindForm(id, handler, errorId) {
   });
 }
 
-bindForm('tab-manual', async (state) => {
-  const name = addName.value.trim();
-  const secret = normalizeSecret(byId('key-secret').value);
-  const group = addGroup.value;
-  if (!name) throw new Error('请输入邮箱或账号。');
+async function validatedSecret(raw) {
+  const secret = normalizeSecret(raw);
   try {
-    await generateTOTP(secret, Date.now());
+    await generateTOTP(secret, codeTime());
   } catch {
     throw new Error('请输入有效的 Base32 密钥。');
   }
+  return secret;
+}
+
+bindForm('tab-manual', async (state) => {
+  const name = addName.value.trim();
+  const group = addGroup.value;
+  if (!name) throw new Error('请输入邮箱或账号。');
+  const secret = await validatedSecret(byId('key-secret').value);
   const recoveryCodes = await addRecovery.values();
   const key = { id: crypto.randomUUID(), name, secret, group, recoveryCodes };
   const identity = keyIdentity(key);
@@ -567,11 +599,15 @@ bindForm('edit-form', async (state) => {
   const name = byId('edit-name').value.trim();
   const group = editGroup.value;
   if (!name) throw new Error('请输入邮箱或账号。');
+  const replacement = byId('edit-secret').value.trim();
+  const newSecret = replacement ? await validatedSecret(replacement) : null;
   const identity = keyIdentity({ name, group });
   const recoveryCodes = await editRecovery.values();
   return updateEntries(state, (entries) => {
     if (entries.some((entry) => entry.id !== id && keyIdentity(entry) === identity)) throw new Error('此分组中已有同名账号。');
-    return entries.map((entry) => entry.id === id ? { ...entry, name, group, recoveryCodes } : entry);
+    return entries.map((entry) => entry.id === id
+      ? { ...entry, name, group, recoveryCodes, secret: newSecret ?? entry.secret }
+      : entry);
   });
 }, 'edit-error');
 
@@ -616,7 +652,10 @@ byId('open-add').addEventListener('click', () => {
   addName.focus();
 });
 byId('add-modal').addEventListener('close', () => addRecovery.reset());
-byId('edit-modal').addEventListener('close', () => editRecovery.reset());
+byId('edit-modal').addEventListener('close', () => {
+  editRecovery.reset();
+  byId('edit-secret').value = '';
+});
 setupQr({
   fill(name, secret, issuer) {
     addName.value = name.slice(0, 200);
@@ -695,8 +734,10 @@ byId('export-keys').addEventListener('click', () => {
 });
 
 window.addEventListener('online', () => {
-  if (active) syncNow();
-  else loadAccess();
+  if (active) {
+    syncCodeTime();
+    syncNow();
+  } else loadAccess();
 });
 window.addEventListener('offline', () => {
   if (!active) return;
@@ -704,9 +745,13 @@ window.addEventListener('offline', () => {
   notice('当前离线。验证码仍可使用，更改会在联网后同步。', false);
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) tick();
+  if (!document.hidden && active) {
+    tick();
+    syncCodeTime();
+  }
 });
 setInterval(tick, 500);
+setInterval(() => { if (active && !document.hidden) syncCodeTime(); }, 5 * 60 * 1000);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/service-worker.js').catch(() => {});

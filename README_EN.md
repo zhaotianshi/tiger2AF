@@ -56,6 +56,8 @@ Filter keys by the built-in Google, AWS, GitHub, Microsoft, and Other groups. Ch
 
 To add one key manually, enter an email address, username, or label and paste the Base32 secret. Spaces and letter case are accepted as pasted.
 
+To replace a secret, edit its existing entry and enter the new Base32 value. To copy an existing Google Authenticator entry, export just that account from the phone and scan its transfer QR in tiger2AF. The vault checks the site's server time when unlocked online.
+
 Expand the backup-code section to import a Google backup-code TXT file or paste one code per line. The file is parsed locally. Codes are encrypted with the vault and included in plaintext JSON exports. Remove a used code from its row and save.
 
 **Before upgrading** from the old password-account version, export the existing keys as JSON. Sign in to tiger2AF with Google and import the backup into your vault. Exported backups include plaintext keys and should be stored securely.

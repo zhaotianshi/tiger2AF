@@ -213,6 +213,7 @@ export async function handleAPI(request, env, storage) {
   const path = url.pathname;
   const method = request.method;
 
+  if (path === '/api/time' && method === 'GET') return json({ unixMs: Date.now() });
   if (path === '/api/auth/session' && method === 'GET') {
     return json({ configured: Boolean(settings), account: settings ? await readSession(request, settings) : null });
   }
