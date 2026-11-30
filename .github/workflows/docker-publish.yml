@@ -8,7 +8,7 @@ on:
 
 env:
   REGISTRY: docker.io
-  IMAGE_NAME: l981244680/2fa
+  IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/tiger2af
 
 jobs:
   build:

@@ -1,249 +1,61 @@
-# 2FA Authenticator
+# tiger2AF
 
-[English](./README_EN.md)
+[English](README_EN.md)
 
-云端 2FA 认证器，支持 Cloudflare Workers 和 Docker 两种部署方式。
+自托管的双重验证码保险库。支持 Google 登录、端到端加密同步、离线验证码、二维码录入和 JSON 备份。可部署到 Docker 或 Cloudflare Workers。
 
-## 功能特性
+## Google 登录配置
 
-- **TOTP 生成**：兼容 Google Authenticator、Authy 等标准 TOTP 协议
-- **云端同步**：数据存储在 Cloudflare KV，跨设备访问
-- **端到端加密**：AES-256-GCM 加密，服务端只存储密文
-- **零注册**：无需邮箱/手机号，用主密码即可创建账户
-- **PWA 支持**：可安装到桌面/主屏幕，享受原生应用体验
-- **离线使用**：首次登录后支持完全离线访问，数据自动缓存 7 天
-- **二维码扫描**：支持摄像头扫描、图片上传、剪贴板粘贴识别二维码
-- **导入导出**：支持 JSON 格式备份，方便数据迁移和本地备份
+1. 在 Google Cloud Console 的 **Google Auth Platform** 配置应用名称和受众。发布状态为「测试」时，把需要登录的 Google 账号加入测试用户。
+2. 创建 **Web 应用** 类型的 OAuth 客户端。在「已获授权的重定向 URI」中填写应用地址加 `/api/auth/google/callback`。例如，生产环境填写 `https://2fa.example.com/api/auth/google/callback`，本地填写 `http://localhost:3000/api/auth/google/callback`。
+3. 把下面的配置填到对应部署环境。生产站点使用 HTTPS，本地可使用 HTTP 的 localhost。若两者共用一个客户端，在 Google Cloud 登记两条回调地址。
 
-## 技术架构
+| 变量 | 值 |
+| --- | --- |
+| `APP_ORIGIN` | 站点地址，例如 `https://2fa.example.com` |
+| `GOOGLE_CLIENT_ID` | Google OAuth 客户端 ID |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth 客户端密钥 |
+| `SESSION_SECRET` | 用以下命令生成的 64 位十六进制字符串。部署后保留同一值，更换会让现有会话失效 |
 
-支持两种部署方式：
-
-**Cloudflare Workers 部署**:
-```
-浏览器 <--HTTPS--> Cloudflare Worker <--KV API--> KV 存储
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-**Docker 部署**:
-```
-浏览器 <--HTTP/HTTPS--> Express Server <--SQLite--> 本地数据库
-```
+[Google OpenID Connect 配置文档](https://developers.google.com/identity/openid-connect/openid-connect)
 
-**安全设计**：
-| 方面 | 措施 |
-|------|------|
-| 数据加密 | AES-256-GCM，客户端加密后传输 |
-| 密钥派生 | PBKDF2-SHA256，600,000 次迭代  |
-| 用户标识 | 密码哈希 (PBKDF2) |
+## Docker 或本地运行
 
-## 部署教程
+复制 [`.env.example`](.env.example) 为 `.env` 并填入上述变量。
 
-### 方式一：Docker 部署（推荐）
-
-前置条件：安装 [Docker](https://docs.docker.com/get-docker/)
-
-#### 使用 Docker Run
-
-```bash
-docker run -d \
-  --name 2fa-auth \
-  -p 3000:3000 \
-  -v 2fa-data:/app/data \
-  l981244680/2fa:latest
-
-# 访问 http://localhost:3000
+```sh
+docker compose up -d --build
 ```
 
-#### 使用 Docker Compose
+默认访问 `http://localhost:3000`。Docker 容器以 UID 1001 运行，挂载的 `./data` 目录需对该用户可写。数据保存在 `./data/2fa.db`，升级前备份这个目录。生产站点可在 Docker 前配置 HTTPS 反向代理。
 
-创建 `docker-compose.yml` 文件：
+在 Node.js 22.9+ 下也可直接运行。端口可通过 `PORT` 设置，SQLite 路径可通过 `DB_PATH` 设置。
 
-```yaml
-services:
-  2fa:
-    image: l981244680/2fa:latest
-    container_name: 2fa-authenticator
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./data:/app/data
-    restart: unless-stopped
+```sh
+npm ci
+npm start
 ```
 
-然后运行：
+## Cloudflare Workers
 
-```bash
-docker compose up -d
+本地开发时把相同变量写入 `.dev.vars`，按测试端口设置 `APP_ORIGIN` 并登记 Google 回调。在生产环境中把四个变量配置为 Worker secrets。新版使用 SQLite-backed Durable Objects 存储每个 Google 账号的加密保险库，Wrangler 首次部署时创建绑定。
+
+```sh
+npm ci --ignore-scripts
+npx wrangler@4.59.1 dev
+npx wrangler@4.59.1 deploy
 ```
 
-#### 环境变量
+站点地址和客户端 ID 也可设为普通 Worker 变量，两个密钥应通过 Worker secrets 配置。GitHub Actions 支持手动部署 Worker，由仓库 Secrets 提供 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。Docker 镜像发布由版本标签或手动触发，通过仓库 Secrets 中的 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN` 推送到维护者的 Docker Hub。
 
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `PORT` | 3000 | HTTP 服务端口 |
-| `DB_PATH` | `/app/data/2fa.db` | SQLite 数据库路径 |
+## 使用与迁移
 
-### 方式二：Cloudflare Workers 部署
+- 使用 Google 登录后，首次使用时设置保险库口令。口令仅用于浏览器加密和解密密钥，服务器保存的是加密数据。换设备时使用相同的 Google 账号和口令。忘记口令时，可以把先前导出的备份导入另一个保险库。
+- 支持手动输入 Base32 密钥、用摄像头扫码或上传二维码图片。点击验证码即可复制。已经解锁的浏览器标签页可在会话有效期内离线使用，联网后同步更改。
+- 旧版主密码账户的密钥可以迁移。**升级前**用旧版导出 JSON，再登录 tiger2AF，打开保险库并导入该文件。新版按 Google 账号隔离保险库。导出的 JSON 包含明文密钥，请妥善保管。
 
-#### 前置条件
-
-- [Node.js](https://nodejs.org/) 18+
-- [Cloudflare 账户](https://dash.cloudflare.com/sign-up)
-
-#### 步骤 1: 安装 Wrangler CLI
-
-```bash
-npm install -g wrangler
-```
-
-#### 步骤 2: 登录 Cloudflare
-
-```bash
-wrangler login
-```
-
-#### 步骤 3: KV 命名空间（可选）
-
-当 `wrangler.toml` 里只配置 `binding`（不填 `id`）时，wrangler 会在首次 `wrangler deploy` 时自动创建（或复用）KV 命名空间，重复部署也会绑定到同一个 KV。因此本仓库默认可以跳过本步骤。
-
-如果你想手动创建（例如明确指定/复用已有 KV），执行：
-
-```bash
-# 进入项目目录
-cd 2fa
-
-# 创建生产环境 KV
-wrangler kv namespace create DATA_KV
-# 输出类似: { binding = "DATA_KV", id = "xxxxxxxxxxxx" }
-
-# 创建预览环境 KV（可选）
-wrangler kv namespace create DATA_KV --preview
-# 输出类似: { binding = "DATA_KV", preview_id = "yyyyyyyyyyyy" }
-```
-
-#### 步骤 4: 配置 wrangler.toml
-
-- 自动创建方式：保持 `wrangler.toml` 里 `[[kv_namespaces]]` 仅包含 `binding`，直接执行 `wrangler deploy`；Wrangler 会自动创建/复用 KV（不会修改 `wrangler.toml`）。
-- 手动方式：将上一步输出的 `id` / `preview_id` 填入 `wrangler.toml`：
-
-```toml
-name = "2fa-sync"
-main = "worker.js"
-compatibility_date = "2024-01-01"
-assets = { directory = "./public" }
-
-[[kv_namespaces]]
-binding = "DATA_KV"
-id = "xxxxxxxxxxxx"        # 替换为你的 id
-preview_id = "yyyyyyyyyyyy" # 替换为你的 preview_id
-```
-
-#### 步骤 5: 本地测试
-
-```bash
-wrangler dev
-# 访问 http://localhost:8787
-```
-
-#### 步骤 6: 部署
-
-```bash
-wrangler deploy
-# 输出类似: Published 2fa-sync (https://2fa-sync.xxx.workers.dev)
-```
-
-部署完成后，访问输出的 URL 即可使用。
-
-### GitHub Actions 自动部署（可选）
-
-本仓库包含一个用于自动部署 Cloudflare Worker 的工作流：
-
-- Deploy Cloudflare Worker：`.github/workflows/deploy-worker.yml` — 在 push 到 `main` 或手动触发时部署 Worker。需要在仓库 Secrets 中设置：`CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。
-
-## 使用说明
-
-### 首次使用（创建账户）
-
-1. 访问部署后的 URL
-2. 点击「首次使用? 创建账户」
-3. 设置主密码（至少 4 个字符）
-4. 确认密码后点击「设置密码」
-
-### 登录
-
-1. 输入主密码
-2. 点击「解锁」
-
-### 添加 2FA 密钥
-
-点击右上角「+」按钮，支持三种方式：
-
-**手动输入**：
-1. 输入名称（如：GitHub）
-2. 输入 Base32 格式的密钥
-3. 点击「添加」
-
-**扫描二维码**：
-1. 切换到「扫描」标签
-2. 点击「启动摄像头」
-3. 将二维码对准摄像头，识别成功后自动填充
-
-**上传图片**：
-1. 切换到「上传」标签
-2. 点击选择图片、拖拽图片或直接粘贴截图
-3. 识别成功后自动填充
-
-### 使用验证码
-
-- 点击验证码可复制到剪贴板
-- 右侧圆环显示剩余有效时间（30 秒周期）
-
-### 退出登录
-
-点击左上角退出按钮，清除当前会话并返回登录页面。
-
-### 导入导出
-
-**导出备份**：
-1. 登录后点击页面底部「导出」按钮
-2. 下载 JSON 格式的备份文件（明文存储，请妥善保管）
-
-**导入备份**：
-1. 点击页面底部「导入」按钮
-2. 选择之前导出的 JSON 文件
-3. 会跳过同名密钥，保留现有数据，仅导入新密钥
-
-## 注意事项
-
-1. **密码不可找回**：忘记密码将无法恢复数据，请牢记主密码
-2. **密码即账户**：相同密码 = 相同账户，不同设备用相同密码登录可同步数据
-3. **会话有效期**：关闭浏览器标签页后会话失效，需重新输入密码
-4. **离线模式**：首次需联网登录，之后可离线使用（缓存有效期 7 天）
-5. **数据同步**：离线期间的修改会在联网后自动同步，如有冲突会提示选择
-
-## 项目结构
-
-```
-2fa/
-├── .github/
-│   └── workflows/
-│       ├── deploy-worker.yml   # Worker 自动部署
-│       └── docker-publish.yml  # Docker 镜像发布
-├── public/
-│   ├── icons/           # PWA 图标
-│   ├── index.html       # 前端页面
-│   ├── manifest.json    # PWA 清单
-│   └── service-worker.js # Service Worker (离线缓存)
-├── src/
-│   └── server.js        # Docker 版本的 Express 服务器
-├── worker.js            # Cloudflare Worker
-├── wrangler.toml        # Wrangler 配置文件
-├── Dockerfile           # Docker 镜像定义
-├── docker-compose.yml   # Docker Compose 配置
-├── package.json         # npm 依赖配置
-└── README.md            # 本文档
-```
-
-## License
-
-MIT
+[上游项目](https://github.com/anduinnn/2fa) · [MIT License](LICENSE)

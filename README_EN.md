@@ -1,249 +1,56 @@
-# 2FA Authenticator
+# tiger2AF
 
-[中文文档](./README.md)
+[简体中文](README.md)
 
-A cloud-based 2FA authenticator supporting both Cloudflare Workers and Docker deployment.
+A self-hosted two-factor authenticator with Google sign-in, end-to-end encrypted sync, offline codes, QR import, and JSON backups.
 
-## Features
+## Google OAuth setup
 
-- **TOTP Generation**: Compatible with Google Authenticator, Authy, and other standard TOTP protocols
-- **Cloud Sync**: Data stored in Cloudflare KV, accessible across devices
-- **End-to-End Encryption**: AES-256-GCM encryption, server only stores ciphertext
-- **Zero Registration**: No email/phone required, create account with just a master password
-- **PWA Support**: Install to desktop/home screen for native app experience
-- **Offline Access**: Full offline support after first login, data cached for 7 days
-- **QR Code Scanning**: Support camera scanning, image upload, and clipboard paste to recognize QR codes
-- **Import/Export**: JSON format backup support for data migration and local backup
+1. Configure the app branding and audience in Google Auth Platform. Add the accounts that will sign in as test users if the app is in testing mode.
+2. Create a **Web application** OAuth client and register the exact callback URL, such as `https://2fa.example.com/api/auth/google/callback`. Local development can use `http://localhost:3000/api/auth/google/callback`.
+3. Set these values in your deployment environment.
 
-## Architecture
+| Variable | Value |
+| --- | --- |
+| `APP_ORIGIN` | The public site origin, such as `https://2fa.example.com` |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
+| `SESSION_SECRET` | A 64-character hex secret. Rotating it invalidates existing sessions |
 
-Two deployment methods supported:
-
-**Cloudflare Workers Deployment**:
-```
-Browser <--HTTPS--> Cloudflare Worker <--KV API--> KV Storage
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-**Docker Deployment**:
-```
-Browser <--HTTP/HTTPS--> Express Server <--SQLite--> Local Database
-```
+[Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
 
-**Security Design**:
-| Aspect | Measure |
-|--------|---------|
-| Data Encryption | AES-256-GCM, encrypted on client before transmission |
-| Key Derivation | PBKDF2-SHA256, 600,000 iterations |
-| User Identification | Password hash (PBKDF2) |
+## Docker or Node.js
 
-## Deployment Guide
+Copy [`.env.example`](.env.example) to `.env` and fill in the four variables.
 
-### Method 1: Docker Deployment (Recommended)
-
-Prerequisites: Install [Docker](https://docs.docker.com/get-docker/)
-
-#### Using Docker Run
-
-```bash
-docker run -d \
-  --name 2fa-auth \
-  -p 3000:3000 \
-  -v 2fa-data:/app/data \
-  l981244680/2fa:latest
-
-# Visit http://localhost:3000
+```sh
+docker compose up -d --build
 ```
 
-#### Using Docker Compose
+The default port is 3000 and SQLite data is stored in `./data/2fa.db`. The container runs as UID 1001, which needs write access to `./data`. Back up that directory before upgrades. Use a TLS reverse proxy for a public deployment.
 
-Create a `docker-compose.yml` file:
+To run locally on Node.js 22.9 or later, run `npm ci` and `npm start`. You can set `PORT` and `DB_PATH` to change the defaults.
 
-```yaml
-services:
-  2fa:
-    image: l981244680/2fa:latest
-    container_name: 2fa-authenticator
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./data:/app/data
-    restart: unless-stopped
+## Cloudflare Workers
+
+Use `.dev.vars` for local development and Worker secrets for production. Wrangler provisions the SQLite-backed Durable Object binding used to store the encrypted vault for each Google account.
+
+```sh
+npm ci --ignore-scripts
+npx wrangler@4.59.1 dev
+npx wrangler@4.59.1 deploy
 ```
 
-Then run:
+The manual Worker workflow uses `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. The tagged or manually triggered Docker workflow uses `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
 
-```bash
-docker compose up -d
-```
+## Vault and migration
 
-#### Environment Variables
+Google signs you in, then your vault passphrase encrypts and decrypts the keys on your device. To use another device, sign in with the same Google account and enter the same vault passphrase. An unlocked tab can generate codes offline while its session is valid.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | 3000 | HTTP service port |
-| `DB_PATH` | `/app/data/2fa.db` | SQLite database path |
+**Before upgrading** from the old password-account version, export the existing keys as JSON. Sign in to tiger2AF with Google and import the backup into your vault. Exported backups include plaintext keys and should be stored securely.
 
-### Method 2: Cloudflare Workers Deployment
-
-#### Prerequisites
-
-- [Node.js](https://nodejs.org/) 18+
-- [Cloudflare Account](https://dash.cloudflare.com/sign-up)
-
-#### Step 1: Install Wrangler CLI
-
-```bash
-npm install -g wrangler
-```
-
-#### Step 2: Login to Cloudflare
-
-```bash
-wrangler login
-```
-
-#### Step 3: KV Namespace (Optional)
-
-If `wrangler.toml` only sets `binding` (no `id`), wrangler will auto-provision (or reuse) the KV namespace on the first `wrangler deploy`, and subsequent deploys will still bind to the same KV. So you can skip this step by default.
-
-If you want to create it manually (for example, to pin/reuse an existing KV), run:
-
-```bash
-# Navigate to project directory
-cd 2fa
-
-# Create production KV
-wrangler kv namespace create DATA_KV
-# Output like: { binding = "DATA_KV", id = "xxxxxxxxxxxx" }
-
-# Create preview KV (Optional)
-wrangler kv namespace create DATA_KV --preview
-# Output like: { binding = "DATA_KV", preview_id = "yyyyyyyyyyyy" }
-```
-
-#### Step 4: Configure wrangler.toml
-
-- Auto provisioning: keep `[[kv_namespaces]]` with only `binding` and run `wrangler deploy`; Wrangler will auto-provision/reuse KV (and won't modify `wrangler.toml`).
-- Manual: fill the `id` / `preview_id` from the previous step into `wrangler.toml`:
-
-```toml
-name = "2fa-sync"
-main = "worker.js"
-compatibility_date = "2024-01-01"
-assets = { directory = "./public" }
-
-[[kv_namespaces]]
-binding = "DATA_KV"
-id = "xxxxxxxxxxxx"        # Replace with your id
-preview_id = "yyyyyyyyyyyy" # Replace with your preview_id
-```
-
-#### Step 5: Local Testing (Optional)
-
-```bash
-wrangler dev
-# Visit http://localhost:8787
-```
-
-#### Step 6: Deploy
-
-```bash
-wrangler deploy
-# Output like: Published 2fa-sync (https://2fa-sync.xxx.workers.dev)
-```
-
-After deployment, visit the output URL to start using.
-
-## GitHub Actions Auto Deploy (Optional)
-
-This repository includes an automatic deployment workflow for the Cloudflare Worker:
-
-- Deploy Cloudflare Worker: `.github/workflows/deploy-worker.yml` — deploys the Worker on push to `main` or via manual dispatch. Requires the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-
-## Usage Guide
-
-### First Time Setup (Create Account)
-
-1. Visit the deployed URL
-2. Click "First time? Create account"
-3. Set a master password (at least 4 characters)
-4. Confirm password and click "Set Password"
-
-### Login
-
-1. Enter master password
-2. Click "Unlock"
-
-### Add 2FA Key
-
-Click the "+" button in the top right, three methods available:
-
-**Manual Input**:
-1. Enter a name (e.g., GitHub)
-2. Enter the Base32 format secret key
-3. Click "Add"
-
-**Scan QR Code**:
-1. Switch to "Scan" tab
-2. Click "Start Camera"
-3. Point the QR code at the camera, auto-fills when recognized
-
-**Upload Image**:
-1. Switch to "Upload" tab
-2. Click to select, drag and drop, or paste a screenshot
-3. Auto-fills when recognized
-
-### Use Verification Code
-
-- Click the code to copy to clipboard
-- The ring on the right shows remaining valid time (30-second cycle)
-
-### Logout
-
-Click the logout button in the top left to clear current session and return to login page.
-
-### Import/Export
-
-**Export Backup**:
-1. After login, click the "Export" button at the bottom of the page
-2. Download the JSON format backup file (stored in plaintext, keep it safe)
-
-**Import Backup**:
-1. Click the "Import" button at the bottom of the page
-2. Select a previously exported JSON file
-3. Duplicate keys (same name) will be skipped, existing data preserved, only new keys imported
-
-## Important Notes
-
-1. **Password Cannot Be Recovered**: Forgetting password means losing all data - remember your master password
-2. **Password = Account**: Same password = same account, use the same password on different devices to sync data
-3. **Session Expiry**: Session expires when browser tab is closed, password required to login again
-4. **Offline Mode**: First login requires internet, then works offline (cache valid for 7 days)
-5. **Data Sync**: Offline changes sync automatically when online; conflicts prompt user to choose
-
-## Project Structure
-
-```
-2fa/
-├── .github/
-│   └── workflows/
-│       ├── deploy-worker.yml   # Deploy Cloudflare Worker
-│       └── docker-publish.yml  # Build/push Docker image
-├── public/
-│   ├── icons/           # PWA icons
-│   ├── index.html       # Frontend
-│   ├── manifest.json    # PWA manifest
-│   └── service-worker.js # Service Worker (offline cache)
-├── src/
-│   └── server.js        # Express server for Docker deployment
-├── worker.js            # Cloudflare Worker
-├── wrangler.toml        # Wrangler configuration
-├── Dockerfile           # Docker image definition
-├── docker-compose.yml   # Docker Compose configuration
-├── package.json         # npm dependencies
-└── README.md            # Documentation
-```
-
-## License
-
-MIT
+[Upstream project](https://github.com/anduinnn/2fa) · [MIT License](LICENSE)

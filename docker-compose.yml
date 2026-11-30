@@ -1,12 +1,14 @@
 services:
-  2fa:
+  tiger2af:
     build: .
-    container_name: 2fa-authenticator
+    container_name: tiger2af
     ports:
       - "3000:3000"
     volumes:
       - ./data:/app/data
+    env_file:
+      - .env
     environment:
-      - PORT=3000
-      - DB_PATH=/app/data/2fa.db
+      PORT: 3000
+      DB_PATH: /app/data/2fa.db
     restart: unless-stopped

@@ -39,4 +39,6 @@ LICENSE
 # Misc
 .DS_Store
 .env
-.env.local
+.env.*
+.dev.vars
+.dev.vars.*

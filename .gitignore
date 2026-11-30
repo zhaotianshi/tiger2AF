@@ -5,6 +5,9 @@ node_modules/
 .omc
 .claude
 .playwright-mcp
-data
-package-lock.json
-public/icons/
+data/
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*

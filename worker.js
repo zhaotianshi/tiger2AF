@@ -1,94 +1,35 @@
-export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const path = url.pathname;
+import { DurableObject } from 'cloudflare:workers';
+import { handleAPI } from './src/api.js';
 
-    const corsHeaders = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    };
+export class TigerVault extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS vault (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+  }
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { headers: corsHeaders });
-    }
+  read() {
+    return this.sql.exec('SELECT value FROM vault WHERE id = 1').toArray()[0]?.value ?? null;
+  }
 
-    if (path.startsWith('/api/')) {
-      return handleAPI(request, env, corsHeaders);
-    }
-
-    return new Response('Not Found', { status: 404 });
-  },
-};
-
-async function handleAPI(request, env, corsHeaders) {
-  const url = new URL(request.url);
-  const path = url.pathname;
-
-  try {
-    if (path === '/api/data' && request.method === 'GET') {
-      const key = url.searchParams.get('key');
-
-      if (!key || key.length < 32) {
-        return jsonResponse({ error: 'Invalid key' }, 400, corsHeaders);
-      }
-
-      const data = await env.DATA_KV.get(key);
-
-      if (data === null) {
-        return jsonResponse({ exists: false, data: null }, 200, corsHeaders);
-      }
-
-      return jsonResponse({ exists: true, data: data }, 200, corsHeaders);
-    }
-
-    if (path === '/api/data' && request.method === 'PUT') {
-      const body = await request.json();
-      const { key, data, salt, version } = body;
-
-      if (!key || key.length < 32) {
-        return jsonResponse({ error: 'Invalid key' }, 400, corsHeaders);
-      }
-
-      if (!data) {
-        return jsonResponse({ error: 'Missing data' }, 400, corsHeaders);
-      }
-
-      const stored = JSON.stringify({
-        encryptedData: data,
-        salt: salt,
-        version: version || 1,
-        updatedAt: Date.now(),
-      });
-
-      await env.DATA_KV.put(key, stored);
-
-      return jsonResponse({ success: true }, 200, corsHeaders);
-    }
-
-    if (path === '/api/data' && request.method === 'DELETE') {
-      const key = url.searchParams.get('key');
-
-      if (!key) {
-        return jsonResponse({ error: 'Missing key' }, 400, corsHeaders);
-      }
-
-      await env.DATA_KV.delete(key);
-      return jsonResponse({ success: true }, 200, corsHeaders);
-    }
-
-    return jsonResponse({ error: 'Not found' }, 404, corsHeaders);
-  } catch (error) {
-    return jsonResponse({ error: 'Internal error' }, 500, corsHeaders);
+  write(previous, value) {
+    const cursor = previous === null
+      ? this.sql.exec('INSERT OR IGNORE INTO vault (id, value) VALUES (1, ?)', value)
+      : this.sql.exec('UPDATE vault SET value = ? WHERE id = 1 AND value = ?', value, previous);
+    return cursor.rowsWritten === 1;
   }
 }
 
-function jsonResponse(data, status, corsHeaders) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      ...corsHeaders,
-    },
-  });
-}
+export default {
+  async fetch(request, env) {
+    if (!new URL(request.url).pathname.startsWith('/api/')) {
+      return new Response('Not Found', { status: 404 });
+    }
+
+    const vault = (key) => env.VAULTS.get(env.VAULTS.idFromName(key));
+    return handleAPI(request, env, {
+      read: (key) => vault(key).read(),
+      write: (key, previous, value) => vault(key).write(previous, value),
+    });
+  },
+};

@@ -1,19 +1,12 @@
 {
-  "name": "2FA Authenticator",
-  "short_name": "2FA Auth",
-  "description": "2FA Authenticator with end-to-end encryption and offline support",
+  "id": "/",
+  "name": "tiger2AF",
+  "short_name": "tiger2AF",
+  "description": "端到端加密的双重验证码保险库",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#2563EB",
-  "orientation": "portrait",
-  "icons": [
-    {
-      "src": "/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
-  ],
+  "background_color": "#141311",
+  "theme_color": "#141311",
+  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
   "categories": ["utilities", "productivity"]
 }

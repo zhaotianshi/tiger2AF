@@ -1,157 +1,63 @@
-const express = require('express');
-const path = require('path');
-const Database = require('better-sqlite3');
-const fs = require('fs');
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import { handleAPI } from './api.js';
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || './data/2fa.db';
+const assets = fileURLToPath(new URL('../public/', import.meta.url));
 
-// Ensure data directory exists
-const dataDir = path.dirname(DB_PATH);
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
-}
-
-// Initialize SQLite database
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
+db.exec('CREATE TABLE IF NOT EXISTS data_store (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)');
 
-// Create table if not exists
-db.exec(`
-  CREATE TABLE IF NOT EXISTS data_store (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
-  )
-`);
+const readRecord = db.prepare('SELECT value FROM data_store WHERE key = ?');
+const createRecord = db.prepare('INSERT OR IGNORE INTO data_store (key, value, updated_at) VALUES (?, ?, ?)');
+const replaceRecord = db.prepare('UPDATE data_store SET value = ?, updated_at = ? WHERE key = ? AND value = ?');
+const storage = {
+  read(key) {
+    return readRecord.get(key)?.value ?? null;
+  },
+  write(key, previous, value) {
+    const now = Date.now();
+    return (previous === null
+      ? createRecord.run(key, value, now)
+      : replaceRecord.run(value, now, key, previous)).changes === 1;
+  },
+};
 
-// Middleware
-app.use(express.json());
-
-// CORS headers
-app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, PUT, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(200);
-  }
-  next();
-});
-
-// Health check endpoint
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: Date.now() });
-});
-
-// API: GET /api/data
-app.get('/api/data', (req, res) => {
+app.get('/health', (_req, res) => res.json({ status: 'ok', timestamp: Date.now() }));
+app.use('/api', express.raw({ type: () => true, limit: '2mb' }), async (req, res, next) => {
   try {
-    const key = req.query.key;
-
-    if (!key || key.length < 32) {
-      return res.status(400).json({ error: 'Invalid key' });
-    }
-
-    const row = db.prepare('SELECT value FROM data_store WHERE key = ?').get(key);
-
-    if (!row) {
-      return res.json({ exists: false, data: null });
-    }
-
-    return res.json({ exists: true, data: row.value });
-  } catch (error) {
-    console.error('Database error:', error);
-    return res.status(500).json({ error: 'Internal error' });
-  }
-});
-
-// API: PUT /api/data
-app.put('/api/data', (req, res) => {
-  try {
-    const { key, data, salt, version } = req.body;
-
-    if (!key || key.length < 32) {
-      return res.status(400).json({ error: 'Invalid key' });
-    }
-
-    if (!data) {
-      return res.status(400).json({ error: 'Missing data' });
-    }
-
-    const stored = JSON.stringify({
-      encryptedData: data,
-      salt: salt,
-      version: version || 1,
-      updatedAt: Date.now(),
+    const request = new Request('http://localhost' + req.originalUrl, {
+      method: req.method,
+      headers: new Headers(req.headers),
+      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : req.body,
     });
-
-    db.prepare(`
-      INSERT INTO data_store (key, value, updated_at)
-      VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-    `).run(key, stored, Date.now());
-
-    return res.json({ success: true });
-  } catch (error) {
-    console.error('Database error:', error);
-    return res.status(500).json({ error: 'Internal error' });
-  }
-});
-
-// API: DELETE /api/data
-app.delete('/api/data', (req, res) => {
-  try {
-    const key = req.query.key;
-
-    if (!key) {
-      return res.status(400).json({ error: 'Missing key' });
+    const response = await handleAPI(request, process.env, storage);
+    for (const [name, value] of response.headers) {
+      if (name !== 'set-cookie') res.setHeader(name, value);
     }
-
-    db.prepare('DELETE FROM data_store WHERE key = ?').run(key);
-    return res.json({ success: true });
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) res.setHeader('Set-Cookie', cookies);
+    res.status(response.status).send(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
-    console.error('Database error:', error);
-    return res.status(500).json({ error: 'Internal error' });
+    next(error);
   }
 });
 
-// Serve service-worker.js with correct MIME type
-app.get('/service-worker.js', (req, res) => {
-  res.type('application/javascript');
-  res.sendFile(path.join(__dirname, '../public/service-worker.js'));
+app.use(express.static(assets, { setHeaders: (response) => response.setHeader('X-Content-Type-Options', 'nosniff') }));
+app.use('/api', (error, _req, res, _next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(error.status === 413 ? 413 : 500).json({ error: error.status === 413 ? 'Vault too large' : 'Internal error' });
 });
 
-// Serve manifest.json with correct MIME type
-app.get('/manifest.json', (req, res) => {
-  res.type('application/json');
-  res.sendFile(path.join(__dirname, '../public/manifest.json'));
-});
-
-// Serve static files from public directory
-app.use(express.static(path.join(__dirname, '../public')));
-
-// Fallback to index.html for SPA
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/index.html'));
-});
-
-// Start server
-app.listen(PORT, () => {
-  console.log(`2FA Authenticator server running on port ${PORT}`);
-  console.log(`Database: ${path.resolve(DB_PATH)}`);
-});
-
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('Shutting down...');
-  db.close();
-  process.exit(0);
-});
-
-process.on('SIGINT', () => {
-  console.log('Shutting down...');
-  db.close();
-  process.exit(0);
-});
+const server = app.listen(PORT, () => console.log('tiger2AF listening on port ' + PORT));
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => server.close(() => db.close()));
+}
