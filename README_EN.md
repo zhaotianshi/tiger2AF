@@ -51,6 +51,8 @@ The manual Worker workflow uses `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_I
 
 Google signs you in, then your vault passphrase encrypts and decrypts the keys on your device. To use another device, sign in with the same Google account and enter the same vault passphrase. An unlocked tab can generate codes offline while its session is valid.
 
+Filter keys by the built-in Google, AWS, GitHub, Microsoft, and Other groups. Choose a group when adding or editing a key. JSON backups preserve group assignments.
+
 **Before upgrading** from the old password-account version, export the existing keys as JSON. Sign in to tiger2AF with Google and import the backup into your vault. Exported backups include plaintext keys and should be stored securely.
 
 [Upstream project](https://github.com/anduinnn/2fa) · [MIT License](LICENSE)

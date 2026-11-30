@@ -7,6 +7,13 @@ import { setupQr } from './qr.js';
 const byId = (id) => document.getElementById(id);
 const SESSION = 'tiger2af-vault';
 const SIGNOUT = 'tiger2af-signout';
+const GROUPS = [
+  { id: 'google', label: 'Google', pattern: /\b(?:google|gmail)\b|谷歌/i },
+  { id: 'aws', label: 'AWS', pattern: /\b(?:aws|amazon web services)\b/i },
+  { id: 'github', label: 'GitHub', pattern: /\bgithub\b/i },
+  { id: 'microsoft', label: '微软', pattern: /\b(?:microsoft|azure|outlook|office\s*365|hotmail)\b|微软/i },
+  { id: 'other', label: '其它' },
+];
 const access = byId('access-screen');
 const workspace = byId('main-app');
 const vaultForm = byId('vault-form');
@@ -15,6 +22,10 @@ const confirmPassword = byId('vault-confirm');
 const googleLogin = byId('google-login');
 const search = byId('search-input');
 const tokenList = byId('token-list');
+const groupFilters = byId('group-filters');
+const addName = byId('key-name');
+const addGroup = byId('key-group');
+const editGroup = byId('edit-group');
 
 let account = null;
 let prepared = null;
@@ -26,6 +37,14 @@ let toastTimer;
 let authTimer;
 let refreshVersion = 0;
 let configured = true;
+let selectedGroup = 'all';
+let addGroupChosen = false;
+
+function keyGroup(name, id) {
+  return GROUPS.find((group) => group.id === id)
+    ?? GROUPS.find((group) => group.pattern?.test(name))
+    ?? GROUPS.at(-1);
+}
 
 function message(id, text) {
   const element = byId(id);
@@ -94,6 +113,7 @@ function hideVault() {
   lastStep = -1;
   tokenList.replaceChildren();
   search.value = '';
+  selectedGroup = 'all';
   clearTotpKeys();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   byId('tab-manual').reset();
@@ -397,20 +417,28 @@ function renderTokens() {
   const state = active;
   if (!state) return;
   const filter = search.value.trim().toLowerCase();
-  const entries = state.entries.filter((entry) => entry.name.toLowerCase().includes(filter));
+  const entries = state.entries.map((entry) => ({ entry, group: keyGroup(entry.name, entry.group) }))
+    .filter(({ entry, group }) => (selectedGroup === 'all' || group.id === selectedGroup)
+      && entry.name.toLowerCase().includes(filter));
   byId('vault-summary').textContent = state.entries.length + ' 项密钥';
   byId('empty-state').hidden = state.entries.length !== 0;
-  byId('no-results').hidden = entries.length !== 0 || state.entries.length === 0;
+  message('no-results', entries.length === 0 && state.entries.length > 0
+    ? (filter ? '没有找到匹配的密钥。' : '这个分组还没有密钥。')
+    : '');
   byId('search-clear').hidden = !search.value;
   byId('export-keys').disabled = state.entries.length === 0;
+  for (const button of groupFilters.children) {
+    button.setAttribute('aria-pressed', String(button.dataset.group === selectedGroup));
+  }
 
   const fragment = document.createDocumentFragment();
-  for (const entry of entries) {
+  for (const { entry, group } of entries) {
     const card = byId('token-template').content.firstElementChild.cloneNode(true);
     card.dataset.keyId = entry.id;
     card.querySelector('.token-avatar').textContent = Array.from(entry.name)[0].toUpperCase();
     card.querySelector('.token-name').textContent = entry.name;
     card.querySelector('.token-name').title = entry.name;
+    card.querySelector('.token-group').textContent = group.label;
     fragment.append(card);
   }
   renderVersion += 1;
@@ -468,6 +496,7 @@ tokenList.addEventListener('click', (event) => {
     message('edit-error', '');
     byId('edit-id').value = entry.id;
     byId('edit-name').value = entry.name;
+    editGroup.value = keyGroup(entry.name, entry.group).id;
     byId('edit-modal').showModal();
     byId('edit-name').select();
   } else if (action === 'delete') {
@@ -501,8 +530,9 @@ function bindForm(id, handler, errorId) {
 }
 
 bindForm('tab-manual', async (state) => {
-  const name = byId('key-name').value.trim();
+  const name = addName.value.trim();
   const secret = normalizeSecret(byId('key-secret').value);
+  const group = addGroup.value;
   if (!name) throw new Error('请输入密钥名称。');
   try {
     await generateTOTP(secret, Date.now());
@@ -511,17 +541,18 @@ bindForm('tab-manual', async (state) => {
   }
   await updateEntries(state, (entries) => {
     if (entries.some((entry) => entry.name === name)) throw new Error('已有同名密钥。');
-    return [...entries, { id: crypto.randomUUID(), name, secret }];
+    return [...entries, { id: crypto.randomUUID(), name, secret, group }];
   });
 }, 'add-error');
 
 bindForm('edit-form', (state) => {
   const id = byId('edit-id').value;
   const name = byId('edit-name').value.trim();
+  const group = editGroup.value;
   if (!name) throw new Error('请输入密钥名称。');
   return updateEntries(state, (entries) => {
     if (entries.some((entry) => entry.id !== id && entry.name === name)) throw new Error('已有同名密钥。');
-    return entries.map((entry) => entry.id === id ? { ...entry, name } : entry);
+    return entries.map((entry) => entry.id === id ? { ...entry, name, group } : entry);
   });
 }, 'edit-error');
 
@@ -533,17 +564,42 @@ bindForm('delete-form', (state) => {
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => button.closest('dialog').close());
 }
+for (const { id, label } of [{ id: 'all', label: '全部' }, ...GROUPS]) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.group = id;
+  button.textContent = label;
+  groupFilters.append(button);
+}
+groupFilters.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-group]');
+  if (!button) return;
+  selectedGroup = button.dataset.group;
+  renderTokens();
+});
+for (const { id, label } of GROUPS) {
+  addGroup.add(new Option(label, id));
+  editGroup.add(new Option(label, id));
+}
+function suggestAddGroup() {
+  if (!addGroupChosen) addGroup.value = keyGroup(addName.value).id;
+}
+addName.addEventListener('input', suggestAddGroup);
+addGroup.addEventListener('change', () => { addGroupChosen = true; });
 byId('open-add').addEventListener('click', () => {
   byId('tab-manual').reset();
+  addGroupChosen = selectedGroup !== 'all';
+  addGroup.value = addGroupChosen ? selectedGroup : 'other';
   message('add-error', '');
   byId('add-modal').showModal();
-  byId('key-name').focus();
+  addName.focus();
 });
 setupQr({
   fill(name, secret) {
-    byId('key-name').value = name.slice(0, 200);
+    addName.value = name.slice(0, 200);
     byId('key-secret').value = secret;
-    byId('key-name').focus();
+    suggestAddGroup();
+    addName.focus();
   },
   error: (text) => message('add-error', text),
 });
@@ -576,7 +632,7 @@ backup.addEventListener('change', async () => {
       const secret = normalizeSecret(item.secret);
       try {
         await generateTOTP(secret, Date.now());
-        candidates.push({ id: crypto.randomUUID(), name, secret });
+        candidates.push({ id: crypto.randomUUID(), name, secret, group: keyGroup(name, item.group).id });
       } catch { /* Skip invalid secrets. */ }
     }
     let imported = 0;
@@ -598,7 +654,8 @@ backup.addEventListener('change', async () => {
 
 byId('export-keys').addEventListener('click', () => {
   if (!active?.entries.length || !confirm('导出的 JSON 文件包含明文密钥，请妥善保管。继续导出？')) return;
-  const data = { version: 1, exported_at: new Date().toISOString(), keys: active.entries.map(({ name, secret }) => ({ name, secret })) };
+  const keys = active.entries.map(({ name, secret, group }) => ({ name, secret, group: keyGroup(name, group).id }));
+  const data = { version: 1, exported_at: new Date().toISOString(), keys };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;

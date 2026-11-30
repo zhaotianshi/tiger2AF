@@ -117,13 +117,14 @@
           </div>
         </div>
 
+        <div id="group-filters" class="group-filters" role="group" aria-label="按分组筛选"></div>
         <div id="token-list" class="token-grid"></div>
         <div id="empty-state" class="empty-state" hidden>
           <div class="empty-icon"><svg class="icon"><use href="#i-shield"/></svg></div>
           <h2>保险库还是空的</h2>
           <p>添加密钥后即可生成验证码。</p>
         </div>
-        <p id="no-results" class="no-results" hidden>没有找到匹配的密钥。</p>
+        <p id="no-results" class="no-results" role="status" hidden></p>
       </section>
     </main>
 
@@ -137,10 +138,13 @@
       <div class="token-head">
         <div class="token-identity">
           <span class="token-avatar" aria-hidden="true"></span>
-          <h2 class="token-name"></h2>
+          <div class="token-label">
+            <h2 class="token-name"></h2>
+            <span class="token-group"></span>
+          </div>
         </div>
         <div class="token-tools">
-          <button type="button" class="icon-button" data-action="edit" aria-label="重命名" title="重命名"><svg class="icon"><use href="#i-edit"/></svg></button>
+          <button type="button" class="icon-button" data-action="edit" aria-label="编辑密钥" title="编辑密钥"><svg class="icon"><use href="#i-edit"/></svg></button>
           <button type="button" class="icon-button danger" data-action="delete" aria-label="删除" title="删除"><svg class="icon"><use href="#i-delete"/></svg></button>
         </div>
       </div>
@@ -172,6 +176,8 @@
       <input type="text" id="key-name" placeholder="例如 GitHub" required maxlength="200" autocomplete="off">
       <label for="key-secret">Base32 密钥</label>
       <input type="text" id="key-secret" required maxlength="1024" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <label for="key-group">分组</label>
+      <select id="key-group" required></select>
       <div class="dialog-actions"><button class="button button-primary" type="submit">保存密钥</button></div>
     </form>
     <div id="tab-scan" hidden>
@@ -195,15 +201,17 @@
 
   <dialog id="edit-modal" aria-labelledby="edit-title">
     <div class="dialog-head">
-      <h2 id="edit-title">重命名密钥</h2>
+      <h2 id="edit-title">编辑密钥</h2>
       <button type="button" class="icon-button" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
     </div>
     <form id="edit-form">
       <input type="hidden" id="edit-id">
       <label for="edit-name">名称</label>
       <input type="text" id="edit-name" required maxlength="200" autocomplete="off">
+      <label for="edit-group">分组</label>
+      <select id="edit-group" required></select>
       <p id="edit-error" class="error" role="alert" hidden></p>
-      <div class="dialog-actions"><button class="button button-primary" type="submit">保存名称</button></div>
+      <div class="dialog-actions"><button class="button button-primary" type="submit">保存修改</button></div>
     </form>
   </dialog>
 
