@@ -3,6 +3,7 @@ import {
   importKey, normalizeSecret, readCache, readVault, writeCache, writeVault,
 } from './vault.js';
 import { setupQr } from './qr.js';
+import { normalizeRecoveryCodes, setupRecoveryEditor } from './recovery.js';
 
 const byId = (id) => document.getElementById(id);
 const SESSION = 'tiger2af-vault';
@@ -26,6 +27,8 @@ const groupFilters = byId('group-filters');
 const addName = byId('key-name');
 const addGroup = byId('key-group');
 const editGroup = byId('edit-group');
+const addRecovery = setupRecoveryEditor(byId('add-recovery'));
+const editRecovery = setupRecoveryEditor(byId('edit-recovery'));
 
 let account = null;
 let prepared = null;
@@ -39,11 +42,20 @@ let refreshVersion = 0;
 let configured = true;
 let selectedGroup = 'all';
 let addGroupChosen = false;
+let addIssuer = '';
 
 function keyGroup(name, id) {
-  return GROUPS.find((group) => group.id === id)
-    ?? GROUPS.find((group) => group.pattern?.test(name))
-    ?? GROUPS.at(-1);
+  const explicit = GROUPS.find((group) => group.id === id);
+  if (explicit) return explicit;
+  if (!/^[^\s@]+@[^\s@]+$/.test(name.trim())) {
+    const inferred = GROUPS.find((group) => group.pattern?.test(name));
+    if (inferred) return inferred;
+  }
+  return GROUPS.at(-1);
+}
+
+function keyIdentity({ name, group }) {
+  return JSON.stringify([keyGroup(name, group).id, name]);
 }
 
 function message(id, text) {
@@ -498,6 +510,7 @@ tokenList.addEventListener('click', (event) => {
     byId('edit-id').value = entry.id;
     byId('edit-name').value = entry.name;
     editGroup.value = keyGroup(entry.name, entry.group).id;
+    editRecovery.reset(entry.recoveryCodes);
     byId('edit-modal').showModal();
     byId('edit-name').select();
   } else if (action === 'delete') {
@@ -534,26 +547,31 @@ bindForm('tab-manual', async (state) => {
   const name = addName.value.trim();
   const secret = normalizeSecret(byId('key-secret').value);
   const group = addGroup.value;
-  if (!name) throw new Error('请输入密钥名称。');
+  if (!name) throw new Error('请输入邮箱或账号。');
   try {
     await generateTOTP(secret, Date.now());
   } catch {
     throw new Error('请输入有效的 Base32 密钥。');
   }
+  const recoveryCodes = await addRecovery.values();
+  const key = { id: crypto.randomUUID(), name, secret, group, recoveryCodes };
+  const identity = keyIdentity(key);
   await updateEntries(state, (entries) => {
-    if (entries.some((entry) => entry.name === name)) throw new Error('已有同名密钥。');
-    return [...entries, { id: crypto.randomUUID(), name, secret, group }];
+    if (entries.some((entry) => keyIdentity(entry) === identity)) throw new Error('此分组中已有同名账号。');
+    return [...entries, key];
   });
 }, 'add-error');
 
-bindForm('edit-form', (state) => {
+bindForm('edit-form', async (state) => {
   const id = byId('edit-id').value;
   const name = byId('edit-name').value.trim();
   const group = editGroup.value;
-  if (!name) throw new Error('请输入密钥名称。');
+  if (!name) throw new Error('请输入邮箱或账号。');
+  const identity = keyIdentity({ name, group });
+  const recoveryCodes = await editRecovery.values();
   return updateEntries(state, (entries) => {
-    if (entries.some((entry) => entry.id !== id && entry.name === name)) throw new Error('已有同名密钥。');
-    return entries.map((entry) => entry.id === id ? { ...entry, name, group } : entry);
+    if (entries.some((entry) => entry.id !== id && keyIdentity(entry) === identity)) throw new Error('此分组中已有同名账号。');
+    return entries.map((entry) => entry.id === id ? { ...entry, name, group, recoveryCodes } : entry);
   });
 }, 'edit-error');
 
@@ -583,22 +601,27 @@ for (const { id, label } of GROUPS) {
   editGroup.add(new Option(label, id));
 }
 function suggestAddGroup() {
-  if (!addGroupChosen) addGroup.value = keyGroup(addName.value).id;
+  if (!addGroupChosen) addGroup.value = keyGroup(addIssuer || addName.value).id;
 }
 addName.addEventListener('input', suggestAddGroup);
 addGroup.addEventListener('change', () => { addGroupChosen = true; });
 byId('open-add').addEventListener('click', () => {
   byId('tab-manual').reset();
+  addRecovery.reset();
+  addIssuer = '';
   addGroupChosen = selectedGroup !== 'all';
   addGroup.value = addGroupChosen ? selectedGroup : 'other';
   message('add-error', '');
   byId('add-modal').showModal();
   addName.focus();
 });
+byId('add-modal').addEventListener('close', () => addRecovery.reset());
+byId('edit-modal').addEventListener('close', () => editRecovery.reset());
 setupQr({
-  fill(name, secret) {
+  fill(name, secret, issuer) {
     addName.value = name.slice(0, 200);
     byId('key-secret').value = secret;
+    addIssuer = issuer;
     suggestAddGroup();
     addName.focus();
   },
@@ -633,15 +656,17 @@ backup.addEventListener('change', async () => {
       const secret = normalizeSecret(item.secret);
       try {
         await generateTOTP(secret, Date.now());
-        candidates.push({ id: crypto.randomUUID(), name, secret, group: keyGroup(name, item.group).id });
+        const recoveryCodes = normalizeRecoveryCodes(item.recoveryCodes);
+        candidates.push({ id: crypto.randomUUID(), name, secret, group: keyGroup(name, item.group).id, recoveryCodes });
       } catch { /* Skip invalid secrets. */ }
     }
     let imported = 0;
     if (candidates.length) await updateEntries(state, (entries) => {
-      const names = new Set(entries.map((entry) => entry.name));
+      const identities = new Set(entries.map(keyIdentity));
       const additions = candidates.filter((entry) => {
-        if (names.has(entry.name)) return false;
-        names.add(entry.name);
+        const identity = keyIdentity(entry);
+        if (identities.has(identity)) return false;
+        identities.add(identity);
         return true;
       });
       imported = additions.length;
@@ -654,8 +679,12 @@ backup.addEventListener('change', async () => {
 });
 
 byId('export-keys').addEventListener('click', () => {
-  if (!active?.entries.length || !confirm('导出的 JSON 文件包含明文密钥，请妥善保管。继续导出？')) return;
-  const keys = active.entries.map(({ name, secret, group }) => ({ name, secret, group: keyGroup(name, group).id }));
+  if (!active?.entries.length) return;
+  const keys = active.entries.map(({ name, secret, group, recoveryCodes }) => ({
+    name, secret, group: keyGroup(name, group).id, ...(recoveryCodes?.length && { recoveryCodes }),
+  }));
+  const contents = keys.some((key) => key.recoveryCodes) ? '明文密钥和备用验证码' : '明文密钥';
+  if (!confirm('导出的 JSON 文件包含' + contents + '，请妥善保管。继续导出？')) return;
   const data = { version: 1, exported_at: new Date().toISOString(), keys };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');

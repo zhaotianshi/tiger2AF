@@ -108,7 +108,7 @@
           </div>
           <div class="toolbar-actions">
             <button class="button button-secondary" type="button" id="import-keys">
-              <svg class="icon"><use href="#i-import"/></svg> 导入
+              <svg class="icon"><use href="#i-import"/></svg> 导入备份
             </button>
             <button class="button button-secondary" type="button" id="export-keys">
               <svg class="icon"><use href="#i-export"/></svg> 导出
@@ -161,6 +161,21 @@
     </article>
   </template>
 
+  <template id="recovery-template">
+    <details class="recovery-editor">
+      <summary>备用验证码 <span class="recovery-count"></span></summary>
+      <div class="recovery-fields">
+        <button class="button button-secondary recovery-import" type="button">
+          <svg class="icon"><use href="#i-import"/></svg> 导入 TXT
+        </button>
+        <input type="file" accept=".txt,text/plain" aria-label="备用验证码 TXT" hidden>
+        <ul class="recovery-list" aria-label="备用验证码列表" hidden></ul>
+        <textarea rows="2" aria-label="手动填写备用验证码" placeholder="也可粘贴备用验证码，每行一个" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+        <p class="recovery-status" role="status" hidden></p>
+      </div>
+    </details>
+  </template>
+
   <dialog id="add-modal" aria-labelledby="add-title">
     <div class="dialog-head">
       <h2 id="add-title">添加密钥</h2>
@@ -172,12 +187,13 @@
       <button type="button" data-input-tab="upload" aria-pressed="false">上传图片</button>
     </div>
     <form id="tab-manual">
-      <label for="key-name">名称</label>
-      <input type="text" id="key-name" placeholder="例如 GitHub" required maxlength="200" autocomplete="off">
+      <label for="key-name">邮箱或账号</label>
+      <input type="text" id="key-name" placeholder="例如 name@example.com" required maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false">
       <label for="key-secret">Base32 密钥</label>
-      <input type="text" id="key-secret" required maxlength="1024" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <input type="text" id="key-secret" placeholder="粘贴密钥，空格和大小写均可" required maxlength="1024" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <label for="key-group">分组</label>
       <select id="key-group" required></select>
+      <div id="add-recovery"></div>
       <div class="dialog-actions"><button class="button button-primary" type="submit">保存密钥</button></div>
     </form>
     <div id="tab-scan" hidden>
@@ -206,10 +222,11 @@
     </div>
     <form id="edit-form">
       <input type="hidden" id="edit-id">
-      <label for="edit-name">名称</label>
-      <input type="text" id="edit-name" required maxlength="200" autocomplete="off">
+      <label for="edit-name">邮箱或账号</label>
+      <input type="text" id="edit-name" required maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false">
       <label for="edit-group">分组</label>
       <select id="edit-group" required></select>
+      <div id="edit-recovery"></div>
       <p id="edit-error" class="error" role="alert" hidden></p>
       <div class="dialog-actions"><button class="button button-primary" type="submit">保存修改</button></div>
     </form>

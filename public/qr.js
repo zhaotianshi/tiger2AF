@@ -43,7 +43,10 @@ export function setupQr({ fill, error }) {
       if (uri.protocol !== 'otpauth:' || uri.hostname !== 'totp' || !uri.searchParams.get('secret')) {
         throw new Error('Invalid QR');
       }
-      const name = uri.searchParams.get('issuer') || decodeURIComponent(uri.pathname.slice(1)).split(':')[0] || '未命名';
+      const label = decodeURIComponent(uri.pathname.slice(1)).trim();
+      const separator = label.indexOf(':');
+      const issuer = uri.searchParams.get('issuer')?.trim() || (separator > 0 ? label.slice(0, separator).trim() : '');
+      const name = label.slice(separator + 1).trim() || issuer || '未命名';
       const secret = uri.searchParams.get('secret');
       if ((uri.searchParams.get('algorithm') || 'SHA1').toUpperCase() !== 'SHA1'
           || ![null, '6'].includes(uri.searchParams.get('digits'))
@@ -52,7 +55,7 @@ export function setupQr({ fill, error }) {
         return;
       }
       switchTab('manual');
-      fill(name.trim(), secret);
+      fill(name, secret, issuer);
     } catch {
       error('未识别到标准 TOTP 密钥二维码。');
     }

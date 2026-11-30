@@ -54,6 +54,10 @@ Google signs you in, then your vault passphrase encrypts and decrypts the keys o
 
 Filter keys by the built-in Google, AWS, GitHub, Microsoft, and Other groups. Choose a group when adding or editing a key. JSON backups preserve group assignments.
 
+To add one key manually, enter an email address, username, or label and paste the Base32 secret. Spaces and letter case are accepted as pasted.
+
+Expand the backup-code section to import a Google backup-code TXT file or paste one code per line. The file is parsed locally. Codes are encrypted with the vault and included in plaintext JSON exports. Remove a used code from its row and save.
+
 **Before upgrading** from the old password-account version, export the existing keys as JSON. Sign in to tiger2AF with Google and import the backup into your vault. Exported backups include plaintext keys and should be stored securely.
 
 [Upstream project](https://github.com/anduinnn/2fa) · [MIT License](LICENSE)
