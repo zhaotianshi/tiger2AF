@@ -50,6 +50,8 @@ The manual Worker workflow uses `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_I
 
 ## Vault and migration
 
+After signing in with Google, open the temporary code generator from the header. Enter one Base32 secret per line, optionally prefixed with a label and a vertical bar. Codes are generated in the browser, and the copy buttons copy only the six-digit codes. Closing the dialog clears its inputs and results.
+
 Google signs you in, then your vault passphrase encrypts and decrypts the keys on your device. To use another device, sign in with the same Google account and enter the same vault passphrase. An unlocked tab can generate codes offline while its session is valid.
 
 Filter keys by the built-in Google, AWS, GitHub, Microsoft, and Other groups. Choose a group when adding or editing a key. JSON backups preserve group assignments.

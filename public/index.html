@@ -41,6 +41,7 @@
       </a>
       <div id="account-controls" class="account-controls" hidden>
         <span id="account-email" class="account-email"></span>
+        <button type="button" class="button button-secondary quick-open" id="quick-open" aria-haspopup="dialog">临时算码</button>
         <button type="button" class="button button-quiet account-logout" id="logout">
           <svg class="icon"><use href="#i-logout"/></svg><span>退出</span>
         </button>
@@ -175,6 +176,32 @@
       </div>
     </details>
   </template>
+
+  <dialog id="quick-modal" aria-labelledby="quick-title">
+    <div class="dialog-head">
+      <h2 id="quick-title">临时算码</h2>
+      <button type="button" class="icon-button" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <form id="quick-form">
+      <label for="quick-input">Base32 密钥</label>
+      <textarea id="quick-input" rows="5" maxlength="32768" aria-describedby="quick-hint"
+        placeholder="每行一个密钥，也可写成 标签|密钥" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus></textarea>
+      <p class="quick-hint" id="quick-hint">在浏览器内生成六位码，关闭后清空输入。</p>
+      <p class="error" id="quick-error" role="alert" hidden></p>
+      <div class="dialog-actions quick-actions">
+        <button type="button" id="quick-clear" class="button button-secondary">清空</button>
+        <button type="submit" class="button button-primary">生成验证码</button>
+      </div>
+    </form>
+    <div class="quick-results" id="quick-results" hidden>
+      <div class="quick-result-header">
+        <span id="quick-countdown"></span>
+        <button type="button" id="quick-copy-all" class="button button-secondary" hidden>复制全部验证码</button>
+      </div>
+      <ul id="quick-list" aria-label="生成的验证码"></ul>
+    </div>
+    <p class="quick-status" id="quick-status" role="status"></p>
+  </dialog>
 
   <dialog id="add-modal" aria-labelledby="add-title">
     <div class="dialog-head">

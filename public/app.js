@@ -4,6 +4,7 @@ import {
 } from './vault.js';
 import { setupQr } from './qr.js';
 import { normalizeRecoveryCodes, setupRecoveryEditor } from './recovery.js';
+import { setupQuickTotp } from './quick-totp.js';
 
 const byId = (id) => document.getElementById(id);
 const SESSION = 'tiger2af-vault';
@@ -45,6 +46,11 @@ let addGroupChosen = false;
 let addIssuer = '';
 let serverEpochAtZero = null;
 let pendingClockSync = null;
+const quickTotp = setupQuickTotp({
+  canUse: () => account?.expiresAt > Date.now(),
+  codeTime,
+  syncCodeTime,
+});
 
 function codeTime() {
   return serverEpochAtZero === null ? Date.now() : serverEpochAtZero + performance.now();
@@ -102,6 +108,7 @@ function notice(text, retry = true) {
 }
 
 function setAccount(value) {
+  if (!value || value.id !== account?.id) quickTotp.close();
   account = value;
   clearTimeout(authTimer);
   byId('account-controls').hidden = !value;
@@ -487,6 +494,7 @@ function renderTokens() {
 }
 
 function tick() {
+  quickTotp.refresh();
   const state = active;
   if (!state) return;
   if (Date.now() >= state.owner.expiresAt) {
@@ -734,6 +742,7 @@ byId('export-keys').addEventListener('click', () => {
 });
 
 window.addEventListener('online', () => {
+  if (quickTotp.open) syncCodeTime();
   if (active) {
     syncCodeTime();
     syncNow();
@@ -745,13 +754,13 @@ window.addEventListener('offline', () => {
   notice('当前离线。验证码仍可使用，更改会在联网后同步。', false);
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && active) {
+  if (!document.hidden && (active || quickTotp.open)) {
     tick();
     syncCodeTime();
   }
 });
 setInterval(tick, 500);
-setInterval(() => { if (active && !document.hidden) syncCodeTime(); }, 5 * 60 * 1000);
+setInterval(() => { if ((active || quickTotp.open) && !document.hidden) syncCodeTime(); }, 5 * 60 * 1000);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/service-worker.js').catch(() => {});

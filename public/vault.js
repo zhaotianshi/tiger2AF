@@ -60,32 +60,37 @@ export function clearTotpKeys() {
   totpKeys.clear();
 }
 
-export async function generateTOTP(secret, time) {
+export function importTotpKey(secret) {
   if (!/^[A-Z2-7]{2,1024}$/.test(secret) || [1, 3, 6].includes(secret.length % 8)) {
     throw new Error('Invalid Base32 secret');
   }
 
-  if (!totpKeys.has(secret)) {
-    const bytes = new Uint8Array(Math.floor(secret.length * 5 / 8));
-    let buffer = 0;
-    let bits = 0;
-    let offset = 0;
-    for (const char of secret) {
-      buffer = (buffer << 5) | alphabet.indexOf(char);
-      bits += 5;
-      if (bits >= 8) {
-        bits -= 8;
-        bytes[offset++] = buffer >> bits;
-      }
+  const bytes = new Uint8Array(Math.floor(secret.length * 5 / 8));
+  let buffer = 0;
+  let bits = 0;
+  let offset = 0;
+  for (const char of secret) {
+    buffer = (buffer << 5) | alphabet.indexOf(char);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[offset++] = buffer >> bits;
     }
-    totpKeys.set(secret, crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']));
   }
+  return crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+}
 
+export async function totpFromKey(key, time) {
   const counter = new DataView(new ArrayBuffer(8));
   counter.setBigUint64(0, BigInt(Math.floor(time / 30000)));
-  const signature = new DataView(await crypto.subtle.sign('HMAC', await totpKeys.get(secret), counter));
+  const signature = new DataView(await crypto.subtle.sign('HMAC', key, counter));
   const offset = signature.getUint8(signature.byteLength - 1) & 0x0f;
   return String((signature.getUint32(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+export async function generateTOTP(secret, time) {
+  if (!totpKeys.has(secret)) totpKeys.set(secret, importTotpKey(secret));
+  return totpFromKey(await totpKeys.get(secret), time);
 }
 
 let database;
